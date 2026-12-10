@@ -34,10 +34,16 @@ describe('markdown renderer', () => {
     expect(html).not.toContain('<script>');
   });
 
+  it('puts an indented paragraph after a blank line into the parent item, not the nested list', () => {
+    const html = renderMarkdown(['1. Step', '   - a', '   - b', '', '   Then this.', '2. Next'].join('\n'));
+    expect(html).toBe('<ol><li>Step<ul><li>a</li><li>b</li></ul><p>Then this.</p></li><li>Next</li></ol>');
+  });
+
   it('renders the real guide without leftover Markdown syntax', () => {
     const html = renderMarkdown(readFileSync('SHORTCUT_SETUP.md', 'utf8'));
     expect(html).toContain('<h2>Part 1: the &quot;Vagus&quot; Shortcut</h2>');
-    expect(html).not.toMatch(/\*\*|^#|\n#/);
-    expect((html.match(/<table>/g) ?? []).length).toBe(3);
+    expect(html.replace(/<pre>[\s\S]*?<\/pre>/g, '')).not.toMatch(/\*\*|^#|\n#/);
+    expect((html.match(/<table>/g) ?? []).length).toBe(2);
+    expect(html).toContain("<pre><code>#type hr\n#s\n");
   });
 });

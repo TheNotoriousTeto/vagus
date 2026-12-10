@@ -236,6 +236,7 @@ export function App() {
         const g = await getMeta<ContinuityGap>(db, CONTINUITY_KEY);
         if (g && fillsGap(g, summary.firstStart, summary.lastStart)) await db.delete('meta', CONTINUITY_KEY);
         setFileMode(false);
+        if (summary.rejected?.length) toast(`Some data was skipped: ${summary.rejected.join(' ')}`, true);
         await loadMeta(db);
         await analyzeNow(demo);
         return summary;

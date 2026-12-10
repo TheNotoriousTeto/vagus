@@ -24,6 +24,36 @@ export interface ParseResult {
   truncatedLast: boolean;
   /** Non-empty lines seen. */
   lines: number;
+  /** Column blocks (`#type …`) seen, valid or not. */
+  blocks: number;
+  /** Column blocks rejected whole (unequal columns, missing #s/#v, …). */
+  rejectedBlocks: RejectedBlock[];
+}
+
+export interface RejectedBlock {
+  /** 1-based line of the block's `#type` line. */
+  line: number;
+  type: string;
+  reason: string;
+}
+
+/** Plain names used in messages, matching the Health types in Shortcuts. */
+export const TYPE_NAME: Record<string, string> = {
+  hrv: 'Heart Rate Variability',
+  hr: 'Heart Rate',
+  rhr: 'Resting Heart Rate',
+  steps: 'Steps',
+  energy: 'Active Energy',
+  sleep: 'Sleep Analysis',
+  resp: 'Respiratory Rate',
+  wtemp: 'Wrist Temperature',
+  workout: 'Workouts',
+  mindful: 'Mindful Minutes',
+};
+
+/** Human-readable description of a rejected block, for error messages. */
+export function describeRejected(b: RejectedBlock): string {
+  return `${TYPE_NAME[b.type] ?? b.type} (#type ${b.type}, line ${b.line}): ${b.reason}`;
 }
 
 const TYPE_SET: ReadonlySet<string> = new Set(SAMPLE_TYPES);
@@ -156,14 +186,71 @@ function toSample(obj: unknown, defaultOffsetMin: number): Sample | 'unknown' | 
   return { ...base, id: sampleId(base) };
 }
 
+/** Column markers inside a `#type` block and how messages call them. */
+const COLUMNS: Record<string, { key: string; label: string }> = {
+  '#s': { key: 's', label: 'start dates' },
+  '#e': { key: 'e', label: 'end dates' },
+  '#v': { key: 'v', label: 'values' },
+  '#src': { key: 'src', label: 'sources' },
+  '#u': { key: 'u', label: 'units' },
+};
+const TYPE_LINE = /^#type\s+(\S+)\s*$/i;
+
+interface Cell {
+  text: string;
+  line: number;
+}
+interface Block {
+  type: string;
+  line: number;
+  cols: Map<string, Cell[]>;
+  current: string | null;
+  error: string | null;
+}
+
 /**
- * Parse NDJSON from the Shortcut. Tolerant: unknown types are skipped, bad lines
- * are reported (not thrown), duplicate lines are kept here and removed by the
- * importer, a partially written last line is flagged via `truncatedLast`.
+ * Parse what the Shortcut sends. Two formats, also mixed in one text:
+ *
+ * 1. **Column blocks** (current Shortcut). Per Health type, the Shortcut puts
+ *    whole lists (one value per line) under marker lines, no per-sample loop:
+ *
+ *        #type hr
+ *        #s
+ *        2026-12-10T08:00:00+01:00
+ *        2026-12-10T08:05:00+01:00
+ *        #e
+ *        …one end date per line…
+ *        #v
+ *        …one value per line…
+ *        #src
+ *        …one source per line…
+ *
+ *    Line k of every column is sample k. `#s` is required, `#v` too except for
+ *    mindful; `#e`, `#src`, `#u` are optional. Columns may come in any order.
+ *    Blank lines at the start/end of a column are dropped (an empty Health
+ *    result gives an empty column); blank lines inside are kept so rows stay
+ *    aligned. If the columns don't have the same number of lines, the whole
+ *    block is rejected: zipping them would pair the wrong values and times.
+ *    A block ends at the next `#type`, at `#end`, or at the end of the text.
+ *
+ * 2. **NDJSON** (first Shortcut version), one JSON object per line, outside
+ *    any block. Tolerant: unknown types are skipped, bad lines are reported
+ *    (not thrown), a partially written last line is flagged via `truncatedLast`.
+ *
+ * Other lines starting with `#` outside a block are ignored (comments/headers).
+ * Duplicates are kept here and removed by the importer.
  */
 export function parseNdjson(text: string, opts: ParseOptions = {}): ParseResult {
   const defaultOffsetMin = opts.defaultOffsetMin ?? -new Date().getTimezoneOffset();
-  const result: ParseResult = { samples: [], invalid: [], unknownType: 0, truncatedLast: false, lines: 0 };
+  const result: ParseResult = {
+    samples: [],
+    invalid: [],
+    unknownType: 0,
+    truncatedLast: false,
+    lines: 0,
+    blocks: 0,
+    rejectedBlocks: [],
+  };
   // Strip a BOM; split on any newline style.
   const rawLines = text.replace(/^﻿/, '').split(/\r\n|\n|\r/);
   let lastNonEmpty = -1;
@@ -173,10 +260,80 @@ export function parseNdjson(text: string, opts: ParseOptions = {}): ParseResult 
       break;
     }
   }
+
+  const take = (obj: unknown, line: number) => {
+    const r = toSample(obj, defaultOffsetMin);
+    if (r === 'unknown') result.unknownType++;
+    else if (typeof r === 'string') result.invalid.push({ line, reason: r });
+    else result.samples.push(r);
+  };
+
+  const finish = (b: Block | null) => {
+    if (!b) return;
+    result.blocks++;
+    const reject = (reason: string) => result.rejectedBlocks.push({ line: b.line, type: b.type, reason });
+    if (b.error) return reject(b.error);
+    for (const [k, cells] of b.cols) {
+      let lo = 0;
+      let hi = cells.length;
+      while (lo < hi && !cells[lo].text.trim()) lo++;
+      while (hi > lo && !cells[hi - 1].text.trim()) hi--;
+      b.cols.set(k, cells.slice(lo, hi));
+    }
+    const starts = b.cols.get('s');
+    if (!starts) return reject('no #s (start dates) section');
+    const n = starts.length;
+    if (!TYPE_SET.has(b.type)) {
+      result.unknownType += n;
+      return;
+    }
+    if (b.type !== 'mindful' && !b.cols.has('v')) return reject('no #v (values) section');
+    const counts = [...Object.values(COLUMNS)]
+      .filter((c) => b.cols.has(c.key))
+      .map((c) => ({ ...c, n: b.cols.get(c.key)!.length }));
+    if (counts.some((c) => c.n !== n)) {
+      return reject(`the sections have different lengths (${counts.map((c) => `${c.n} ${c.label}`).join(', ')})`);
+    }
+    const get = (key: string, k: number) => b.cols.get(key)?.[k].text.trim();
+    for (let k = 0; k < n; k++) {
+      take({ t: b.type, s: get('s', k), e: get('e', k), v: get('v', k), src: get('src', k), u: get('u', k) }, starts[k].line);
+    }
+  };
+
+  let block: Block | null = null;
   for (let i = 0; i < rawLines.length; i++) {
-    let line = rawLines[i].trim();
-    if (!line) continue;
-    result.lines++;
+    const raw = rawLines[i];
+    let line = raw.trim();
+    const lower = line.toLowerCase();
+    if (line) result.lines++;
+
+    const typeMatch = line.match(TYPE_LINE);
+    if (typeMatch) {
+      finish(block);
+      block = { type: typeMatch[1].toLowerCase(), line: i + 1, cols: new Map(), current: null, error: null };
+      continue;
+    }
+    if (lower === '#end') {
+      finish(block);
+      block = null;
+      continue;
+    }
+    if (block) {
+      const col = COLUMNS[lower];
+      if (col) {
+        if (block.cols.has(col.key)) block.error ??= `two ${lower} sections`;
+        else block.cols.set(col.key, []);
+        block.current = col.key;
+      } else if (block.current) {
+        block.cols.get(block.current)!.push({ text: raw, line: i + 1 });
+      } else if (line) {
+        block.error ??= `text before the first section marker (line ${i + 1})`;
+      }
+      continue;
+    }
+
+    // Outside a block: NDJSON, or an ignorable comment/header line.
+    if (!line || line.startsWith('#')) continue;
     // Shortcuts' "Combine Text" sometimes leaves a trailing comma.
     if (line.endsWith(',')) line = line.slice(0, -1);
     let obj: unknown;
@@ -187,10 +344,11 @@ export function parseNdjson(text: string, opts: ParseOptions = {}): ParseResult 
       else result.invalid.push({ line: i + 1, reason: 'not valid JSON' });
       continue;
     }
-    const r = toSample(obj, defaultOffsetMin);
-    if (r === 'unknown') result.unknownType++;
-    else if (typeof r === 'string') result.invalid.push({ line: i + 1, reason: r });
-    else result.samples.push(r);
+    take(obj, i + 1);
   }
+  finish(block);
   return result;
 }
+
+/** Same parser under a format-neutral name. */
+export const parseSyncText = parseNdjson;

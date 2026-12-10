@@ -41,7 +41,7 @@ Stack: Vite + TypeScript, Preact, uPlot, idb, fflate. Analysis runs in a Web Wor
 - **Apple records HRV only a few times a day** (more during sleep). Between readings the score relies mostly on heart rate, and confidence drops. Breathe sessions in the Mindfulness app add readings.
 - **Sync is manual**: the data is only as fresh as the last tap of the Vagus icon. A web app can't read Health in the background.
 - **Safari may clear the app's storage** after weeks without a visit. The app detects the gap and asks for a backfill. Apple Health keeps the history.
-- **Shortcut speed**: the 60-day backfill can take several minutes on older iPhones (see the guide for splitting it).
+- **Shortcut speed**: the Shortcuts hand Vagus whole lists per Health type (no per-sample loop), but a 60-day backfill still waits on Health's own search. If it's slow, backfill 30 days instead.
 - **Workouts** need the Find Workouts action, which not every iOS version offers. Without it, exercise is still detected from steps and energy.
 - The score is calibrated against your own history (needs about 5 nights and 3 days). It can't be compared between people.
 - Tested on synthetic data and a desktop browser at phone size, not yet against a real Health export on a real iPhone.

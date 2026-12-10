@@ -58,3 +58,23 @@ Choices the spec left open, with the reasoning. Newest phase last.
 - **Continuity gap**: stored in meta when a sync link starts after the DB's last sample (or the DB is empty), and cleared when a file import covers the gap.
 - **Delete all** asks for confirmation and doesn't touch Apple Health. **Restore** merges with dedupe.
 - **Sync size, measured**: 30 h of synthetic data encodes to ~9 KB, so a week without syncing is ≈ 50–60 KB, well under the 400 K-char link limit.
+
+## Sync format v2: column blocks (after the first real-phone test)
+
+- **Problem:** the first Shortcut ran **Repeat with Each** over every sample to write one JSON line each. On a real iPhone, 14 days of heart rate ran for over 25 minutes without finishing.
+- **New format:** for each Health type, the Shortcut writes one block:
+  - `#type <code>`, then the sections `#s`, `#e`, `#v`, `#src` (and optionally `#u`)
+  - under each section, a whole list property of the Find Health Samples result. Shortcuts writes a list into a Text action one item per line.
+  - line k of every section is sample k.
+
+  There are no per-sample actions at all. It's also about 35% smaller than NDJSON (5.9 KB vs 9.2 KB for 30 h of synthetic data).
+- **Validation:**
+  - Every section present in a block must have the same number of lines, or the whole block is rejected. Zipping unequal lists would silently pair the wrong times and values.
+  - `#s` is required, and so is `#v` except for mindful. Repeated sections and stray text before the first section also reject the block.
+  - Blank lines at a section's edges are dropped, since an empty Health result yields an empty section. Blank lines inside a section are kept, so a missing value becomes one invalid row rather than shifting everything after it.
+- **Links are all-or-nothing, files are not.**
+  - A `#d=` link with any rejected block imports nothing. Its error names the Health type and the section counts.
+  - A file import keeps the good blocks and lists the skipped ones, because a 60-day backfill shouldn't be thrown away over one optional type.
+- **The Shortcut stores each result in a named variable `Samples`** before the Text action. Shortcuts' automatic variables point at one specific action, so a duplicated Text block would otherwise still read the first type's results. With the named variable, copying a block only needs the Health type and the `#type` line changed.
+- **NDJSON is still accepted** (and can be mixed in, outside blocks), so files from the first Shortcut version still import.
+- File names changed to `sync.txt` / `backfill.txt`, because the content is no longer NDJSON. The file picker accepts both.

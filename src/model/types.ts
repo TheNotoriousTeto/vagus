@@ -86,6 +86,8 @@ export interface ImportSummary {
   invalid: number;
   /** Lines with a type we don't know (ignored, not an error). */
   unknownType: number;
+  /** Column blocks rejected whole, as readable messages (file imports only; a link with one is rejected). */
+  rejected?: string[];
   /** Earliest / latest sample start in this batch (epoch ms), null if empty. */
   firstStart: number | null;
   lastStart: number | null;

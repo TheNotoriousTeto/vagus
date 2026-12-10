@@ -21,7 +21,7 @@ function ImportCard() {
   return (
     <Card title="Import">
       <p class="muted small" style={{ marginTop: 0 }}>
-        For backfill.ndjson (first run) and sync.ndjson (when a sync is too big for a link). Pick it from iCloud Drive › Shortcuts › vagus.
+        For backfill.txt (first run) and sync.txt (when a sync is too big for a link). Older .ndjson files work too. Pick it from iCloud Drive › Shortcuts › vagus.
       </p>
       <input
         ref={input}
@@ -53,10 +53,15 @@ function ImportCard() {
       )}
       {result && (
         <p style={{ marginBottom: 0 }}>
-          Imported {result.added.toLocaleString()} new records, {result.duplicates.toLocaleString()} duplicates skipped
+          Imported {result.added.toLocaleString()} new record{result.added === 1 ? '' : 's'}, {result.duplicates.toLocaleString()} duplicate{result.duplicates === 1 ? '' : 's'} skipped
           {result.invalid ? `, ${result.invalid.toLocaleString()} unreadable lines ignored` : ''}.
         </p>
       )}
+      {result?.rejected?.map((r) => (
+        <p key={r} class="error-text small" style={{ marginBottom: 0 }}>
+          Skipped {r}. Check that block in the Shortcut (setup guide, step 2) and import again.
+        </p>
+      ))}
     </Card>
   );
 }

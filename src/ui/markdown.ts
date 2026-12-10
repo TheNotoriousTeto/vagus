@@ -24,6 +24,7 @@ export function renderMarkdown(md: string): string {
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;
+  let prevBlank = false;
   const listStack: { type: 'ul' | 'ol'; indent: number }[] = [];
   const closeLists = (toIndent = -1) => {
     while (listStack.length && listStack[listStack.length - 1].indent > toIndent) out.push(`</li></${listStack.pop()!.type}>`);
@@ -31,6 +32,8 @@ export function renderMarkdown(md: string): string {
 
   while (i < lines.length) {
     const line = lines[i];
+    const blankBefore = prevBlank;
+    prevBlank = !line.trim();
     const fence = line.match(/^(\s*)```/);
     if (fence) {
       const indent = fence[1].length;
@@ -62,8 +65,20 @@ export function renderMarkdown(md: string): string {
       continue;
     }
     if (listStack.length && /^\s+\S/.test(line)) {
-      out.push(' ' + inline(line.trim()));
-      i++;
+      if (!blankBefore) {
+        // Lazy continuation of the current list item's text.
+        out.push(' ' + inline(line.trim()));
+        i++;
+        continue;
+      }
+      // An indented paragraph after a blank line belongs to the item whose text
+      // starts at this column: close any deeper (nested) lists, then add a <p>.
+      const indent = line.length - line.trimStart().length;
+      closeLists(indent - 1);
+      const para: string[] = [];
+      while (i < lines.length && /^\s+\S/.test(lines[i]) && !/^\s*([-*]|\d+\.)\s|^\s*```/.test(lines[i])) para.push(lines[i++].trim());
+      prevBlank = false;
+      out.push(`<p>${inline(para.join(' '))}</p>`);
       continue;
     }
     closeLists();

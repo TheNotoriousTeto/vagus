@@ -252,6 +252,38 @@ export function toNdjson(samples: Sample[], tzOffsetMin = 0): string {
     .join('\n');
 }
 
+/**
+ * Write samples the way the current Shortcut does: one `#type` block per Health
+ * type with `#s` / `#e` / `#v` / `#src` columns (one value per line).
+ * `decimalComma` mimics a device language that writes 42,1.
+ */
+export function toColumns(samples: Sample[], tzOffsetMin = 0, opts: { decimalComma?: boolean } = {}): string {
+  const iso = (ms: number) => {
+    const d = new Date(ms + tzOffsetMin * MIN).toISOString().slice(0, 19);
+    const sign = tzOffsetMin >= 0 ? '+' : '-';
+    const a = Math.abs(tzOffsetMin);
+    return `${d}${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  };
+  const byType = new Map<string, Sample[]>();
+  for (const s of samples) {
+    const list = byType.get(s.t) ?? [];
+    list.push(s);
+    byType.set(s.t, list);
+  }
+  const value = (s: Sample) => {
+    if (s.str !== undefined) return s.str;
+    if (s.v === undefined) return '';
+    const txt = String(s.v);
+    return opts.decimalComma ? txt.replace('.', ',') : txt;
+  };
+  const out: string[] = [];
+  for (const [t, list] of byType) {
+    out.push(`#type ${t}`, '#s', ...list.map((s) => iso(s.s)), '#e', ...list.map((s) => iso(s.e)));
+    out.push('#v', ...list.map(value), '#src', ...list.map((s) => s.src ?? ''));
+  }
+  return out.join('\n');
+}
+
 /** A realistic 60-day demo dataset ending today, with a few events for the charts and insights. */
 export function demoScenario(today: string, tzOffsetMin: number): Sample[] {
   const start = addDays(today, -59);

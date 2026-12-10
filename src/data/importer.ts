@@ -1,7 +1,7 @@
 import type { ImportSummary, Sample } from '../model/types';
 import { getMeta, logImport, putSamples, setMeta, type VagusDB } from './db';
 import { dedupeBatch } from './dedupe';
-import { parseNdjson, type ParseOptions, type ParseResult } from './parse';
+import { describeRejected, parseSyncText, type ParseOptions, type ParseResult } from './parse';
 import { decodePayload, parseHash, PayloadError } from './payload';
 
 function span(samples: Sample[]): { firstStart: number | null; lastStart: number | null } {
@@ -33,6 +33,7 @@ async function importParsed(
     duplicates: duplicates + inBatch,
     invalid: parsed.invalid.length + (parsed.truncatedLast ? 1 : 0),
     unknownType: parsed.unknownType,
+    ...(parsed.rejectedBlocks.length ? { rejected: parsed.rejectedBlocks.map(describeRejected) } : {}),
     ...span(unique),
     at: now,
   };
@@ -45,8 +46,10 @@ async function importParsed(
 }
 
 /**
- * Import an NDJSON file (backfill, or the large-sync fallback). Tolerant: a
- * partially written last line is skipped and counted as invalid.
+ * Import a sync/backfill file (column blocks or NDJSON). Tolerant: a partially
+ * written last NDJSON line is skipped, and a column block whose sections differ
+ * in length is skipped while the other blocks import. Skipped blocks are listed
+ * in `summary.rejected` so the UI can say which Health type is missing.
  */
 export async function importNdjsonText(
   db: VagusDB,
@@ -57,8 +60,11 @@ export async function importNdjsonText(
     onProgress?: (done: number, total: number) => void;
   } = {},
 ): Promise<ImportSummary> {
-  const parsed = parseNdjson(text, opts);
+  const parsed = parseSyncText(text, opts);
   if (parsed.samples.length === 0 && parsed.unknownType === 0) {
+    if (parsed.rejectedBlocks.length) {
+      throw new PayloadError(`Nothing was imported. ${parsed.rejectedBlocks.map(describeRejected).join(' ')}`);
+    }
     throw new PayloadError('This file has no readable Health records. Is it a Vagus sync or backfill file?');
   }
   return importParsed(db, parsed, opts.source ?? 'file', opts.now ?? Date.now(), opts.onProgress);
@@ -76,7 +82,15 @@ export async function importUrlPayload(
   opts: ParseOptions & { now?: number } = {},
 ): Promise<ImportSummary> {
   const text = decodePayload(payload);
-  const parsed = parseNdjson(text, opts);
+  const parsed = parseSyncText(text, opts);
+  if (parsed.rejectedBlocks.length) {
+    // A link is all-or-nothing: importing the other types would hide the
+    // missing one until much later (the Shortcut has already moved on).
+    throw new PayloadError(
+      `Nothing was imported. ${describeRejected(parsed.rejectedBlocks[0])}. ` +
+        'Check that block in the Vagus Shortcut (Shortcut setup guide, Part 1 step 2), then run it again.',
+    );
+  }
   const bad = parsed.invalid.filter((i) => i.reason === 'not valid JSON');
   if (parsed.truncatedLast) {
     throw new PayloadError(
@@ -88,7 +102,7 @@ export async function importUrlPayload(
     // The archive checksum passed, so transport is fine: the Shortcut's text template produced bad lines.
     throw new PayloadError(
       `Nothing was imported: ${bad.length} line${bad.length === 1 ? '' : 's'} (first: line ${bad[0].line}) aren’t valid JSON. ` +
-        'Check the text template in the Vagus Shortcut (Shortcut setup guide, step 4). A " in a device name breaks it.',
+        'This looks like the old one-line-per-sample Shortcut format. Rebuild the Shortcut with the current setup guide.',
     );
   }
   return importParsed(db, parsed, 'url', opts.now ?? Date.now());

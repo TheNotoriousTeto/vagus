@@ -155,7 +155,7 @@ export function TodayScreen() {
       {app.fileMode && (
         <Card>
           <h3>This sync was too big for a link</h3>
-          <p class="muted small">The Shortcut saved it as sync.ndjson in iCloud Drive › Shortcuts › vagus.</p>
+          <p class="muted small">The Shortcut saved it (sync.txt or backfill.txt) in iCloud Drive › Shortcuts › vagus.</p>
           <input
             ref={fileInput}
             type="file"
@@ -184,7 +184,7 @@ export function TodayScreen() {
         <Card>
           <h3>Welcome to Vagus</h3>
           <p class="muted">
-            No data yet. Build the two Shortcuts, run <strong>Vagus Backfill</strong>, then import backfill.ndjson in Settings.
+            No data yet. Build the two Shortcuts, run <strong>Vagus Backfill</strong>, then import backfill.txt in Settings.
             After that, open Vagus with the “Vagus” Shortcut icon to sync.
           </p>
           <div class="row wrap">
