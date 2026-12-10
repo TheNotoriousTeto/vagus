@@ -19,7 +19,7 @@ import { demoScenario } from '../synthetic/generator';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 /** Bump when the algorithm changes so stale caches are discarded. */
-const ALGO_VERSION = 3;
+const ALGO_VERSION = 5;
 const CACHE_KEY = 'analysis';
 
 interface CacheEntry {

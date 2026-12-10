@@ -146,10 +146,14 @@ export interface DaySummary {
   /** Share of scored minutes per band, 0–1. */
   bandPct: Record<Band, number>;
   activityMin: number;
+  /** Minutes inside recorded Workouts (excluding the recovery tail). */
+  workoutMin: number;
   sleepMin: number;
   unknownMin: number;
   peaks: Peak[];
   night: NightContext | null;
+  /** Apple's own daily resting HR sample for this day, if exported. */
+  appleRhr: number | null;
   baselines: Baselines;
 }
 

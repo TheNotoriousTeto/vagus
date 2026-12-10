@@ -92,31 +92,37 @@ export function App() {
     }
   }, [toast]);
 
-  // ---- Startup: open DB, consume #d= / #file=1, check continuity, analyze.
+  /** Consume #d= / #file=1: import, strip the hash, check continuity. Returns true if data was added. */
+  const processHash = useCallback(
+    async (d: VagusDB): Promise<boolean> => {
+      const hash = location.hash;
+      const action = parseHash(hash);
+      if (action.kind === 'none') return false;
+      const spanBefore = await sampleSpan(d);
+      const outcome = await handleIncomingHash(d, hash, () =>
+        history.replaceState(null, '', location.pathname + location.search),
+      );
+      if (outcome.kind === 'imported') {
+        toast(summaryText(outcome.summary));
+        const g = detectGap(spanBefore, outcome.summary.firstStart, Date.now());
+        if (g) await setMeta(d, CONTINUITY_KEY, g);
+        return outcome.summary.added > 0 || g !== null;
+      }
+      if (outcome.kind === 'error') toast(outcome.message, true);
+      else if (outcome.kind === 'file') setFileMode(true);
+      return false;
+    },
+    [toast],
+  );
+
+  // ---- Startup: open DB, consume the hash, check continuity, analyze.
   useEffect(() => {
     (async () => {
       const d = await openVagusDB();
       setDb(d);
       const isDemo = (await getMeta<boolean>(d, 'demoMode')) ?? false;
       setDemoState(isDemo);
-
-      const hash = location.hash;
-      const action = parseHash(hash);
-      if (action.kind !== 'none') {
-        const spanBefore = await sampleSpan(d);
-        const outcome = await handleIncomingHash(d, hash, () =>
-          history.replaceState(null, '', location.pathname + location.search),
-        );
-        if (outcome.kind === 'imported') {
-          toast(summaryText(outcome.summary));
-          const g = detectGap(spanBefore, outcome.summary.firstStart, Date.now());
-          if (g) await setMeta(d, CONTINUITY_KEY, g);
-        } else if (outcome.kind === 'error') {
-          toast(outcome.message, true);
-        } else if (outcome.kind === 'file') {
-          setFileMode(true);
-        }
-      }
+      await processHash(d);
       try {
         if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
       } catch {
@@ -125,7 +131,23 @@ export function App() {
       await loadMeta(d);
       await analyzeNow(isDemo);
     })();
-  }, [analyzeNow, loadMeta, toast]);
+  }, [analyzeNow, loadMeta, processHash]);
+
+  // Safari may reuse an open Vagus tab when the Shortcut opens a new #d= link:
+  // that only changes the hash (no reload), so handle it here too.
+  useEffect(() => {
+    if (!db) return;
+    const onHash = async () => {
+      const action = parseHash(location.hash);
+      if (action.kind === 'none') return;
+      await processHash(db);
+      setTabState('today');
+      await loadMeta(db);
+      await analyzeNow(demo);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [db, demo, processHash, loadMeta, analyzeNow]);
 
   // Keep "today" current if the page stays open past midnight.
   const [todayKey, setTodayKey] = useState(today());

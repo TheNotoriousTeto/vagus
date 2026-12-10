@@ -32,3 +32,29 @@ Choices the spec left open, with the reasoning. Newest phase last.
 - **Timezone**: the algorithm takes a `Tz` (fixed offset or `ms → offset`). The app will pass the device timezone, so DST is handled. Synthetic tests run in UTC and UTC+2.
 - **Incremental recomputation**: `analyze(samples, {from, to})` summarises only the requested days, provided the samples cover the 30 days before `from`. The app's caching uses this in phase 3.
 - **Performance**: 60 days (≈ 42 K samples, 17.5 K bins) analyse in ≈ 0.5 s in Node on this Mac. A phone will be slower. Phase 3 will run it off the main thread or cache per-day results.
+
+## Phase 3: Today, Week, demo mode
+
+- **UI layer: Preact** (~4 KB) with hooks and one context. It's enough for five screens without a framework's weight on a phone.
+- **Charts: uPlot** rather than Chart.js. It's canvas-based, ~50 KB, and built for tens of thousands of points: 60 days of 5-min bins is 17 K points. The daily timeline is drawn in a uPlot `draw` hook. That gives per-bar band colours, faded low-confidence bars, sleep shading, gaps and tag markers in one pass, while uPlot handles scales, axes, resizing and HiDPI. The Week screen uses plain HTML bars: only 7 values, and accessible for free.
+- **Tap to inspect**: pointer events on the plot area (`touch-action: pan-y`, so vertical scrolling still works), mapped with `posToIdx`. uPlot's own mouse cursor is turned off.
+- **Analysis runs in a Web Worker** that reads IndexedDB directly, so the main thread never parses 40 K records. Results are cached in the `cache` store. After an import, only days from the first new sample (minus one day, since that night may change) are recomputed, with 32 days of lookback for the baselines, and then merged. A test checks that the merged result is byte-identical to a full recompute.
+- **Demo mode** generates 60 synthetic days ending today (cut at "now") inside the worker. It never touches the user's DB, and a banner says it's demo data.
+- **Sync links that arrive in an already-open tab**: Safari can reuse an open Vagus tab, which only changes the hash without a reload. The app listens for `hashchange` and runs the same import. Found during the browser end-to-end check.
+
+## Phase 4: Insights, Raw data, Settings
+
+- **Insights use a fixed list of comparisons**:
+  - short sleep (< 6 h)
+  - low overnight HRV (≤ −1 robust SD)
+  - illness-pattern nights
+  - recorded-workout days (≥ 20 min, recovery tail excluded)
+  - weekends vs weekdays
+  - each tag name vs untagged days
+  - the weekday 2-hour peak
+
+  A finding needs minimum n in both groups, |difference| ≥ 5 points and Cohen's d ≥ 0.4. Comparisons with enough data but no effect are listed as "checked, no clear difference" rather than hidden. That way the screen shows what was tested, not only the hits.
+- **Raw data baselines** are drawn per day from that day's trailing-30-day baseline (median ± robust SD), so the band shows what the algorithm actually compared against that night.
+- **Continuity gap**: stored in meta when a sync link starts after the DB's last sample (or the DB is empty), and cleared when a file import covers the gap.
+- **Delete all** asks for confirmation and doesn't touch Apple Health. **Restore** merges with dedupe.
+- **Sync size, measured**: 30 h of synthetic data encodes to ~9 KB, so a week without syncing is ≈ 50–60 KB, well under the 400 K-char link limit.

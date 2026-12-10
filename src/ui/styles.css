@@ -70,7 +70,8 @@ body { min-height: 100dvh; }
 
 button { font: inherit; color: inherit; }
 
-#app { min-height: 100dvh; }
+#app { min-height: 100dvh; overflow-x: clip; }
+.card { min-width: 0; }
 
 .screen {
   padding: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 96px)
@@ -301,7 +302,8 @@ button { font: inherit; color: inherit; }
   flex-wrap: wrap;
   color: var(--text-2);
 }
-.inspect > * { white-space: nowrap; }
+.inspect > strong { white-space: nowrap; }
+.inspect > span { min-width: 0; overflow-wrap: anywhere; }
 .inspect strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text-2); margin-top: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }

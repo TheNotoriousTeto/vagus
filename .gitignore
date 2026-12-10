@@ -12,3 +12,6 @@ dist/
 !tsconfig.json
 !tests/fixtures/synthetic-*.json
 !tests/fixtures/synthetic-*.ndjson
+
+# Local end-to-end fixtures (synthetic, regenerated on demand)
+public/__e2e/

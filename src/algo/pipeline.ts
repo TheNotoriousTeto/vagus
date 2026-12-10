@@ -69,9 +69,10 @@ export function analyze(samples: Sample[], opts: AnalyzeOptions): Analysis {
     if (bl) nightCtx.set(n.day, nightContext(n, bl));
   }
 
-  const summaries = days.map((d) =>
-    summarizeDay(d, binsByDay.get(d) ?? [], baselines.get(d)!, nightCtx.get(d) ?? null),
-  );
+  const summaries = days.map((d) => ({
+    ...summarizeDay(d, binsByDay.get(d) ?? [], baselines.get(d)!, nightCtx.get(d) ?? null),
+    appleRhr: appleRhr.get(d) ?? null,
+  }));
 
   const outBins = tl.bins.filter((b) => b.day >= from && b.day <= to);
   let latest: Bin | null = null;

@@ -43,9 +43,11 @@ export function summarizeDay(day: string, dayBins: Bin[], baselines: Baselines, 
   let confSum = 0;
   let scored = 0;
   let activityMin = 0;
+  let workoutMin = 0;
   let sleepMin = 0;
   let unknownMin = 0;
   for (const b of dayBins) {
+    if (b.label === 'workout' && !b.recovery) workoutMin += C.BIN_MIN;
     if (b.label === 'workout' || b.label === 'active') activityMin += C.BIN_MIN;
     else if (b.label === 'sleep') sleepMin += C.BIN_MIN;
     else if (b.label === 'unknown') unknownMin += C.BIN_MIN;
@@ -70,10 +72,12 @@ export function summarizeDay(day: string, dayBins: Bin[], baselines: Baselines, 
     bandMin,
     bandPct,
     activityMin,
+    workoutMin,
     sleepMin,
     unknownMin,
     peaks: findPeaks(dayBins),
     night,
+    appleRhr: null,
     baselines,
   };
 }
