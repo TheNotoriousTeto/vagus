@@ -53,6 +53,7 @@ describe('continuity check', () => {
     const m = gapMessage({ from: 50 * H, to: 100 * H, detectedAt: 0 }, () => 'X');
     expect(m.title).toBe('Data missing since X');
     expect(m.body).toMatch(/Vagus Backfill/);
-    expect(m.body).toMatch(/Import file/);
+    expect(m.body).toMatch(/Import/);
+    expect(m.body).toMatch(/backfill\.txt/);
   });
 });

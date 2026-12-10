@@ -21,7 +21,7 @@ function ImportCard() {
   return (
     <Card title="Import">
       <p class="muted small" style={{ marginTop: 0 }}>
-        For backfill.txt (first run) and sync.txt (when a sync is too big for a link). Older .ndjson files work too. Pick it from iCloud Drive › Shortcuts › vagus.
+        For backfill.txt (first run) and sync.txt. Older .ndjson files work too. Pick it from iCloud Drive › Shortcuts › vagus.
       </p>
       <input
         ref={input}

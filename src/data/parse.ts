@@ -194,6 +194,8 @@ const COLUMNS: Record<string, { key: string; label: string }> = {
   '#src': { key: 'src', label: 'sources' },
   '#u': { key: 'u', label: 'units' },
 };
+/** Source given to samples of a block whose #src section is empty. */
+export const UNKNOWN_SOURCE = 'unknown';
 const TYPE_LINE = /^#type\s+(\S+)\s*$/i;
 
 interface Cell {
@@ -227,6 +229,8 @@ interface Block {
  *
  *    Line k of every column is sample k. `#s` is required, `#v` too except for
  *    mindful; `#e`, `#src`, `#u` are optional. Columns may come in any order.
+ *    An empty `#src` section (Apple's Sleep samples often have no source)
+ *    gives every sample the source "unknown".
  *    Blank lines at the start/end of a column are dropped (an empty Health
  *    result gives an empty column); blank lines inside are kept so rows stay
  *    aligned. If the columns don't have the same number of lines, the whole
@@ -288,6 +292,10 @@ export function parseNdjson(text: string, opts: ParseOptions = {}): ParseResult 
       return;
     }
     if (b.type !== 'mindful' && !b.cols.has('v')) return reject('no #v (values) section');
+    // Apple's Sleep samples often report no source, so an empty #src section is
+    // fine: those samples get source "unknown". Only a nonzero mismatch is an error.
+    const fillSource = n > 0 && b.cols.get('src')?.length === 0;
+    if (fillSource) b.cols.delete('src');
     const counts = [...Object.values(COLUMNS)]
       .filter((c) => b.cols.has(c.key))
       .map((c) => ({ ...c, n: b.cols.get(c.key)!.length }));
@@ -296,7 +304,8 @@ export function parseNdjson(text: string, opts: ParseOptions = {}): ParseResult 
     }
     const get = (key: string, k: number) => b.cols.get(key)?.[k].text.trim();
     for (let k = 0; k < n; k++) {
-      take({ t: b.type, s: get('s', k), e: get('e', k), v: get('v', k), src: get('src', k), u: get('u', k) }, starts[k].line);
+      const src = fillSource ? UNKNOWN_SOURCE : get('src', k);
+      take({ t: b.type, s: get('s', k), e: get('e', k), v: get('v', k), src, u: get('u', k) }, starts[k].line);
     }
   };
 

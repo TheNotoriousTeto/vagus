@@ -207,6 +207,6 @@ export function decodePayload(payload: string): string {
 
 /**
  * Largest `#d=` payload (encoded characters) the Shortcut should put in a URL.
- * Above this it writes sync.ndjson and opens `#file=1`. See DECISIONS.md.
+ * Above this it writes sync.txt and opens `#file=1`. See DECISIONS.md.
  */
 export const MAX_URL_PAYLOAD_CHARS = 400_000;

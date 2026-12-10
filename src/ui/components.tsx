@@ -84,6 +84,20 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
+/** Band colour key shared by the Today timeline and the Week charts. */
+export function BandLegend() {
+  return (
+    <div class="legend tl-legend">
+      {BANDS.map((b) => (
+        <span key={b}>
+          <span class="sw-zone" style={{ background: `var(--${b})` }} />
+          {BAND_LABEL[b]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function Legend() {
   return (
     <div class="legend">

@@ -48,6 +48,6 @@ export function gapMessage(gap: ContinuityGap, fmt: (ms: number) => string): { t
     (gap.from === null
       ? 'Vagus’s storage was empty when this sync arrived. Safari can clear a site’s data if it isn’t opened for a while. '
       : 'The Shortcut only sends data since its last run, and Vagus doesn’t have the time in between. ') +
-    'Your history is safe in Apple Health: run the “Vagus Backfill” Shortcut, then open Settings → Import file and pick backfill.ndjson.';
+    'Your history is safe in Apple Health: run the “Vagus Backfill” Shortcut, then tap Import (Today or Settings) and pick backfill.txt.';
   return { title, body };
 }

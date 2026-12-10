@@ -2,11 +2,11 @@
 // Navigations: network first (so new deploys arrive), cached app shell as fallback.
 // Static assets (hashed by Vite): cache first. Nothing is ever sent anywhere:
 // the only network traffic is fetching this app's own files from its origin.
-const CACHE = 'vagus-v1';
+const CACHE = 'vagus-v2';
 const SCOPE = new URL(self.registration.scope).pathname;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SCOPE])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([SCOPE, SCOPE + 'manifest.webmanifest', SCOPE + 'icons/apple-touch-icon.png'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

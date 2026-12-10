@@ -77,7 +77,7 @@ export const DEFAULT_TAG_NAMES = [
 
 /** Result of one import, shown to the user as a toast/summary. */
 export interface ImportSummary {
-  source: 'url' | 'file' | 'demo' | 'restore';
+  source: 'url' | 'clipboard' | 'file' | 'demo' | 'restore';
   /** New records written. */
   added: number;
   /** Records already present (in the DB or earlier in the same batch). */

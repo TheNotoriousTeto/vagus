@@ -2,7 +2,7 @@ import type { ImportSummary, Sample } from '../model/types';
 import { getMeta, logImport, putSamples, setMeta, type VagusDB } from './db';
 import { dedupeBatch } from './dedupe';
 import { describeRejected, parseSyncText, type ParseOptions, type ParseResult } from './parse';
-import { decodePayload, parseHash, PayloadError } from './payload';
+import { base64ToBytes, decodePayload, parseHash, PayloadError } from './payload';
 
 function span(samples: Sample[]): { firstStart: number | null; lastStart: number | null } {
   if (samples.length === 0) return { firstStart: null, lastStart: null };
@@ -81,10 +81,19 @@ export async function importUrlPayload(
   payload: string,
   opts: ParseOptions & { now?: number } = {},
 ): Promise<ImportSummary> {
-  const text = decodePayload(payload);
+  return importStrictText(db, decodePayload(payload), 'url', opts);
+}
+
+/** All-or-nothing import of already-decoded sync text (links and clipboard). */
+async function importStrictText(
+  db: VagusDB,
+  text: string,
+  source: ImportSummary['source'],
+  opts: ParseOptions & { now?: number },
+): Promise<ImportSummary> {
   const parsed = parseSyncText(text, opts);
   if (parsed.rejectedBlocks.length) {
-    // A link is all-or-nothing: importing the other types would hide the
+    // A sync is all-or-nothing: importing the other types would hide the
     // missing one until much later (the Shortcut has already moved on).
     throw new PayloadError(
       `Nothing was imported. ${describeRejected(parsed.rejectedBlocks[0])}. ` +
@@ -105,7 +114,69 @@ export async function importUrlPayload(
         'This looks like the old one-line-per-sample Shortcut format. Rebuild the Shortcut with the current setup guide.',
     );
   }
-  return importParsed(db, parsed, 'url', opts.now ?? Date.now());
+  return importParsed(db, parsed, source, opts.now ?? Date.now());
+}
+
+/** Shown when the clipboard holds something that isn't a Vagus sync. */
+export const NOT_VAGUS_DATA = 'The clipboard doesn’t contain Vagus data. Run the Vagus Shortcut first.';
+
+export type ClipboardContent =
+  | { kind: 'payload'; payload: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'none' };
+
+const B64ISH = /^[A-Za-z0-9+/_\-=%\s]+$/;
+const SYNC_TEXT = /^\s*#type\s+\S+/im;
+
+/**
+ * Decide what the clipboard holds: the Shortcut's gzip+base64url payload (also
+ * inside a full `#d=` link), raw column-block text (`#type …`, `#s`, …) or
+ * NDJSON, or something unrelated (a link, random text, nothing).
+ */
+export function classifyClipboard(raw: string | null | undefined): ClipboardContent {
+  const text = (raw ?? '').replace(/^\uFEFF/, '').trim();
+  if (!text) return { kind: 'none' };
+  if (SYNC_TEXT.test(text)) return { kind: 'text', text };
+  if (text.startsWith('{') && /"t"\s*:/.test(text)) return { kind: 'text', text };
+  let candidate = text;
+  const link = text.match(/#(?:.*&)?d=([^&\s]+)/);
+  if (link) candidate = link[1];
+  else if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return { kind: 'none' }; // some other URL
+  if (candidate.length < 16 || !B64ISH.test(candidate)) return { kind: 'none' };
+  // Only call it a payload if it decodes to something the Shortcut can produce:
+  // gzip/zip/zlib bytes, or plain sync text. Ordinary words are valid base64 too.
+  let bytes: Uint8Array;
+  try {
+    bytes = base64ToBytes(candidate);
+  } catch {
+    return { kind: 'none' };
+  }
+  const gzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  const zlib = bytes[0] === 0x78 && ((bytes[0] << 8) | bytes[1]) % 31 === 0;
+  if (gzip || zip || zlib) return { kind: 'payload', payload: candidate };
+  const asText = new TextDecoder().decode(bytes.subarray(0, 64));
+  if (SYNC_TEXT.test(asText) || /^\s*\{\s*"t"/.test(asText)) return { kind: 'payload', payload: candidate };
+  return { kind: 'none' };
+}
+
+/**
+ * Import whatever the user pasted. Same rules as a `#d=` link: dedupe and
+ * all-or-nothing. Throws PayloadError (with NOT_VAGUS_DATA for unrelated text).
+ */
+export async function importClipboardText(
+  db: VagusDB,
+  raw: string | null | undefined,
+  opts: ParseOptions & { now?: number } = {},
+): Promise<ImportSummary> {
+  const c = classifyClipboard(raw);
+  if (c.kind === 'none') throw new PayloadError(NOT_VAGUS_DATA);
+  const text = c.kind === 'payload' ? decodePayload(c.payload) : c.text;
+  const probe = parseSyncText(text, opts);
+  if (probe.blocks === 0 && probe.samples.length === 0 && probe.unknownType === 0) {
+    throw new PayloadError(NOT_VAGUS_DATA);
+  }
+  return importStrictText(db, text, 'clipboard', opts);
 }
 
 export type HashOutcome =

@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { CALIBRATION_MIN_DAYS, CALIBRATION_MIN_NIGHTS, LOW_CONFIDENCE } from '../../algo/config';
 import { addDays, dayStart, deviceTz } from '../../algo/time';
-import type { Bin, NightContext } from '../../algo/types';
+import type { Bin, DaySummary, NightContext } from '../../algo/types';
 import { gapMessage } from '../../data/continuity';
+import type { Tag } from '../../model/types';
 import { useApp } from '../app';
-import { DayTimeline } from '../charts';
-import { BandBar, BandRows, Card, Legend } from '../components';
+import { BandBar, BandRows, Card } from '../components';
+import { TimelineChart, TimelineLegend } from '../TimelineChart';
+import { buildTimeline, defaultWindowIndex, RANGE_LABEL, rangeWindow, windowCount, type RangeKey } from '../timeline';
+import { isStandalone } from '../pwa';
+import { ImportFileButton, InstallHint, NoDataCard, SyncBar } from '../sync';
 import {
   BAND_LABEL,
   EXPLAINER,
@@ -14,7 +18,6 @@ import {
   fmtDay,
   fmtMinutes,
   fmtTime,
-  labelText,
   pct,
   signed,
 } from '../format';
@@ -41,31 +44,6 @@ export function DateBar({ day, onDay, max }: { day: string; onDay: (d: string) =
       <button class="icon-btn" aria-label="Next day" disabled={day >= max} onClick={() => onDay(addDays(day, 1))}>
         ›
       </button>
-    </div>
-  );
-}
-
-function BinInfo({ bin }: { bin: Bin | null }) {
-  if (!bin) return <div class="inspect">Tap or drag on the chart to inspect.</div>;
-  const time = fmtTime(bin.t);
-  if (bin.score !== null && bin.band) {
-    return (
-      <div class="inspect">
-        <strong>{time}</strong>
-        <strong class={`band-${bin.band}`}>
-          {bin.score} {BAND_LABEL[bin.band]}
-        </strong>
-        <span>confidence {pct(bin.conf)}</span>
-        {bin.hr !== null && <span>· {Math.round(bin.hrSmooth ?? bin.hr)} bpm</span>}
-      </div>
-    );
-  }
-  const reason = bin.noScore === 'calibrating' ? 'Calibrating' : labelText(bin.label, bin.recovery);
-  return (
-    <div class="inspect">
-      <strong>{time}</strong>
-      <span>{reason}</span>
-      {bin.hr !== null && <span>· {Math.round(bin.hr)} bpm</span>}
     </div>
   );
 }
@@ -118,8 +96,6 @@ export function TodayScreen() {
   const { analysis, selectedDay: day, today } = app;
   const bins = app.binsByDay.get(day) ?? [];
   const summary = analysis?.days.find((d) => d.day === day) ?? null;
-  const [sel, setSel] = useState<number | null>(null);
-  useEffect(() => setSel(null), [day]);
 
   const dayStartMs = dayStart(deviceTz, day);
   const dayTags = useMemo(
@@ -133,8 +109,7 @@ export function TodayScreen() {
   const heroBand = latest?.band ?? summary?.band ?? null;
   const heroConf = latest ? latest.conf : summary?.meanConf ?? 0;
 
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<number | null>(null);
+  const standalone = useMemo(isStandalone, []);
 
   const gap = app.gap && !app.demo ? gapMessage(app.gap, fmtDateTime) : null;
 
@@ -152,51 +127,16 @@ export function TodayScreen() {
           {gap.body}
         </div>
       )}
+      <InstallHint />
       {app.fileMode && (
         <Card>
-          <h3>This sync was too big for a link</h3>
-          <p class="muted small">The Shortcut saved it (sync.txt or backfill.txt) in iCloud Drive › Shortcuts › vagus.</p>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".ndjson,.json,.txt,application/x-ndjson,text/plain"
-            style={{ display: 'none' }}
-            onChange={async (e) => {
-              const f = (e.target as HTMLInputElement).files?.[0];
-              if (!f) return;
-              setProgress(0);
-              const s = await app.importFile(f, (_p, fr) => setProgress(fr));
-              setProgress(null);
-              if (s) app.toast(`Imported ${s.added.toLocaleString()} new records, ${s.duplicates.toLocaleString()} duplicates skipped.`);
-            }}
-          />
-          <button class="btn primary block" style={{ minHeight: 56, fontSize: 19 }} onClick={() => fileInput.current?.click()}>
-            Import sync file
-          </button>
-          {progress !== null && (
-            <div class="progress">
-              <div style={{ width: `${Math.round(progress * 100)}%` }} />
-            </div>
-          )}
+          <h3>Import the file the Shortcut saved</h3>
+          <p class="muted small">Pick sync.txt or backfill.txt in iCloud Drive › Shortcuts › vagus.</p>
+          <ImportFileButton label="Import file" big />
         </Card>
       )}
-      {!app.hasData && !app.demo && !app.analyzing && (
-        <Card>
-          <h3>Welcome to Vagus</h3>
-          <p class="muted">
-            No data yet. Build the two Shortcuts, run <strong>Vagus Backfill</strong>, then import backfill.txt in Settings.
-            After that, open Vagus with the “Vagus” Shortcut icon to sync.
-          </p>
-          <div class="row wrap">
-            <button class="btn primary" onClick={() => app.setTab('guide')}>
-              Shortcut setup guide
-            </button>
-            <button class="btn" onClick={() => app.setDemo(true)}>
-              Try demo data
-            </button>
-          </div>
-        </Card>
-      )}
+      {!app.hasData && !app.demo && !app.analyzing && <NoDataCard standalone={standalone} />}
+      <SyncBar />
 
       <DateBar day={day} onDay={app.setSelectedDay} max={today} />
 
@@ -238,12 +178,7 @@ export function TodayScreen() {
 
       {bins.length > 0 && (
         <Card title="Timeline">
-          <BinInfo bin={sel !== null ? bins[sel] ?? null : null} />
-          <DayTimeline bins={bins} dayStartMs={dayStartMs} tags={dayTags} selected={sel} onPick={setSel} />
-          <Legend />
-          <p class="muted small" style={{ margin: '6px 0 0' }}>
-            Faded bars = low confidence (no recent HRV reading). Gaps = no data (e.g. charging). ▼ = tag.
-          </p>
+          <TimelineSection bins={bins} summary={summary} dayStartMs={dayStartMs} isToday={day === today} tags={dayTags} />
         </Card>
       )}
 
@@ -298,3 +233,104 @@ export function TodayScreen() {
     </main>
   );
 }
+
+const RANGES: RangeKey[] = ['24h', '12h', '6h', 'waking'];
+
+function TimelineSection({
+  bins,
+  summary,
+  dayStartMs,
+  isToday,
+  tags,
+}: {
+  bins: Bin[];
+  summary: DaySummary | null;
+  dayStartMs: number;
+  isToday: boolean;
+  tags: Tag[];
+}) {
+  const [range, setRange] = useState<RangeKey>('24h');
+  // "Now" ticks every minute while the screen is open.
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const [index, setIndex] = useState(() => defaultWindowIndex(range, dayStartMs, bins, now));
+  useEffect(() => setIndex(defaultWindowIndex(range, dayStartMs, bins, Date.now())), [range, dayStartMs, bins]);
+
+  const nowBin = Math.floor(now / 300_000);
+  const model = useMemo(
+    () => buildTimeline(bins, { calibrating: summary?.calibrating ?? false, now: nowBin * 300_000 + 300_000 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bins, summary?.calibrating, nowBin],
+  );
+  const win = rangeWindow(range, index, dayStartMs, bins, now);
+  const n = windowCount(range);
+
+  return (
+    <>
+      {model.mode === 'stress' && summary && summary.score !== null && summary.band ? (
+        <div class="tl-summary">
+          <div>
+            <div class="tl-avg">
+              <span class={`band-${summary.band}`}>{summary.score}</span>
+              <span class={`tl-avg-band band-${summary.band}`}>{BAND_LABEL[summary.band]}</span>
+            </div>
+            <div class="muted small">{isToday ? 'Average so far today' : 'Average for the day'}</div>
+          </div>
+          <div class="tl-mini" aria-label="Time in each band">
+            <BandBar pcts={summary.bandPct} />
+            <div class="tl-mini-labels small muted">
+              {(['rest', 'low', 'medium', 'high'] as const).map((b) => (
+                <span key={b} class={`band-${b}`}>{pct(summary.bandPct[b])}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : model.mode === 'hr' ? (
+        <div class="tl-summary">
+          <div class="muted small">
+            <strong style={{ color: 'var(--text)' }}>Heart rate</strong> (stress starts after calibration)
+          </div>
+        </div>
+      ) : null}
+
+      <div class="tl-controls">
+        <div class="seg" role="radiogroup" aria-label="Time range">
+          {RANGES.map((r) => (
+            <button key={r} role="radio" aria-checked={range === r} class={range === r ? 'on' : ''} onClick={() => setRange(r)}>
+              {RANGE_LABEL[r]}
+            </button>
+          ))}
+        </div>
+        {n > 1 && (
+          <div class="tl-step">
+            <button class="icon-btn" aria-label="Earlier" disabled={index <= 0} onClick={() => setIndex(index - 1)}>
+              ‹
+            </button>
+            <span class="small">
+              {fmtHour(win.start)}–{fmtHour(win.end)}
+            </span>
+            <button class="icon-btn" aria-label="Later" disabled={index >= n - 1} onClick={() => setIndex(index + 1)}>
+              ›
+            </button>
+          </div>
+        )}
+      </div>
+
+      <TimelineChart bins={bins} model={model} win={win} dayStartMs={dayStartMs} now={now} tags={tags} />
+      <TimelineLegend mode={model.mode} />
+      <p class="muted small" style={{ margin: '6px 0 0' }}>
+        {model.mode === 'stress'
+          ? 'Tap or drag to inspect. Dashed line: low confidence (no recent HRV reading). The line breaks during sleep, activity and when there’s no data (e.g. charging).'
+          : 'Tap or drag to inspect. Vagus needs a few nights and days to learn your baseline before it scores stress.'}
+      </p>
+    </>
+  );
+}
+
+const fmtHour = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`.replace(/^00:00$/, '00:00');
+};

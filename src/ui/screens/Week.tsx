@@ -3,7 +3,7 @@ import { addDays, weekStart } from '../../algo/time';
 import { BANDS, type Band } from '../../algo/types';
 import { bandOf } from '../../algo/stress';
 import { useApp } from '../app';
-import { BandBar, BandRows, Card } from '../components';
+import { BandBar, BandLegend, BandRows, Card } from '../components';
 import { BAND_LABEL, EXPLAINER, fmtMonthDay, fmtWeekday, pct } from '../format';
 
 export function WeekScreen() {
@@ -62,30 +62,54 @@ export function WeekScreen() {
       <p class="explainer">{EXPLAINER}</p>
 
       <Card title="Daily average">
-        <div class="weekbars">
+        <div class="wk-chart">
+          <div class="wk-plot">
+            <div class="wk-zones" aria-hidden="true">
+              {(['high', 'medium', 'low', 'rest'] as const).map((b) => (
+                <div key={b} style={{ background: `color-mix(in srgb, var(--${b}) 9%, transparent)` }} />
+              ))}
+            </div>
+            <div class="weekbars">
+              {days.map((d) => (
+                <button
+                  key={d.day}
+                  class={`weekbar ${d.day === app.selectedDay ? 'selected' : ''}`}
+                  aria-label={`${d.day}: ${d.score === null ? 'no data' : `${d.score}, ${BAND_LABEL[d.band ?? bandOf(d.score)]}`}`}
+                  onClick={() => {
+                    app.setSelectedDay(d.day);
+                    app.setTab('today');
+                  }}
+                  disabled={d.day > app.today}
+                >
+                  <span class="bar" style={{ height: `${d.score ?? 0}%`, background: d.band ? `var(--${d.band})` : 'transparent' }}>
+                    <span class="val">{d.score ?? (d.calibrating ? '…' : '–')}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="wk-labels" aria-hidden="true">
+            {(['high', 'medium', 'low', 'rest'] as const).map((b) => (
+              <span key={b} class={`band-${b}`}>
+                {BAND_LABEL[b]}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div class="wk-days">
           {days.map((d) => (
-            <button
-              key={d.day}
-              class={`weekbar ${d.day === app.selectedDay ? 'selected' : ''}`}
-              aria-label={`${d.day}: ${d.score ?? 'no data'}`}
-              onClick={() => {
-                app.setSelectedDay(d.day);
-                app.setTab('today');
-              }}
-              disabled={d.day > app.today}
-            >
-              <span class="val">{d.score ?? (d.calibrating ? '…' : '–')}</span>
-              <span class="bar" style={{ height: `${d.score ?? 0}%`, background: d.band ? `var(--${d.band})` : 'var(--card-2)' }} />
-              <span class="lbl">{fmtWeekday(d.day)}</span>
-            </button>
+            <span key={d.day} class={d.day === app.selectedDay ? 'selected' : ''}>
+              {fmtWeekday(d.day)}
+            </span>
           ))}
         </div>
+        <BandLegend />
         <p class="muted small" style={{ margin: '10px 0 0' }}>
           Tap a day to open it.
         </p>
       </Card>
 
-      <Card title="Band distribution per day">
+      <Card title="Time in each band, per day">
         <div class="stackcol">
           {days.map((d) => (
             <div key={d.day} style={{ textAlign: 'center' }}>

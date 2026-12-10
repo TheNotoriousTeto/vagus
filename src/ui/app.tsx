@@ -4,7 +4,7 @@ import { dayKey, deviceTz } from '../algo/time';
 import type { Analysis, Bin } from '../algo/types';
 import { CONTINUITY_KEY, detectGap, fillsGap, type ContinuityGap } from '../data/continuity';
 import { deleteTag, getMeta, listTags, openVagusDB, putTag, sampleSpan, setMeta, type VagusDB } from '../data/db';
-import { handleIncomingHash, summaryText } from '../data/importer';
+import { handleIncomingHash, importClipboardText, summaryText } from '../data/importer';
 import { parseHash } from '../data/payload';
 import { DEFAULT_TAG_NAMES, type ImportSummary, type Tag } from '../model/types';
 import { Sheet, TabBar, Toast, type Tab } from './components';
@@ -42,6 +42,10 @@ export interface AppState {
   addTagName: (name: string) => Promise<void>;
   removeTagName: (name: string) => Promise<void>;
   importFile: (file: File, onProgress: (phase: string, fraction: number) => void) => Promise<ImportSummary | null>;
+  /** Import pasted/clipboard text. Shows the toast itself; returns true on success. */
+  importPasted: (text: string) => Promise<boolean>;
+  /** Bumps each time the app opens or comes back to the foreground. */
+  foregroundCount: number;
   openTagSheet: () => void;
 }
 
@@ -65,6 +69,28 @@ export function App() {
   const [selectedDay, setSelectedDay] = useState(today());
   const [toastMsg, setToastMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [tagSheet, setTagSheet] = useState(false);
+  const [foregroundCount, setForegroundCount] = useState(0);
+
+  // The Shortcut copies the sync to the clipboard and then opens the app, so
+  // every return to the foreground re-offers "Paste new data".
+  useEffect(() => {
+    let last = 0;
+    const bump = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - last < 500) return; // focus + visibilitychange fire together
+      last = now;
+      setForegroundCount((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', bump);
+    window.addEventListener('focus', bump);
+    window.addEventListener('pageshow', bump);
+    return () => {
+      document.removeEventListener('visibilitychange', bump);
+      window.removeEventListener('focus', bump);
+      window.removeEventListener('pageshow', bump);
+    };
+  }, []);
 
   const toast = useCallback((text: string, error?: boolean) => setToastMsg({ text, error }), []);
   const setTab = useCallback((t: Tab | 'guide') => {
@@ -245,6 +271,23 @@ export function App() {
         return null;
       }
     },
+    importPasted: async (text) => {
+      if (!db) return false;
+      try {
+        const spanBefore = await sampleSpan(db);
+        const summary = await importClipboardText(db, text);
+        toast(summaryText(summary));
+        const g = detectGap(spanBefore, summary.firstStart, Date.now());
+        if (g) await setMeta(db, CONTINUITY_KEY, g);
+        await loadMeta(db);
+        await analyzeNow(demo);
+        return true;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Import failed', true);
+        return false;
+      }
+    },
+    foregroundCount,
     openTagSheet: () => setTagSheet(true),
   };
 

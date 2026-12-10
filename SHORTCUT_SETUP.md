@@ -2,12 +2,16 @@
 
 Vagus can't read Apple Health itself (no web app can), so two Shortcuts deliver the data:
 
-- **Vagus**: your Home Screen icon. Each tap sends everything new since the last tap and opens the app.
-- **Vagus Backfill**: run once at the start (and again if Vagus ever says data is missing). It saves the last 60 days to a file you import.
+- **Vagus**: copies the last 3 days of Health data to the clipboard and opens the Vagus app, where you tap **Paste new data**. Vagus skips everything it already has, so the overlap is harmless.
+- **Vagus Backfill**: run once at the start (and again if Vagus ever says data is missing). It saves the last 10 days to a file you import.
 
 Building them takes about 20 minutes on the iPhone. You don't need to know any programming: it's tapping actions together and typing a few short lines exactly as shown. Replace `YOU` below with your GitHub username.
 
-> Vagus must open in **Safari**. If your default browser is something else, set Safari as default (Settings › Apps › Default Browser App), or the data ends up in a different browser's storage.
+> **Install Vagus first.** Open `https://YOU.github.io/vagus/` in Safari, tap **Share › Add to Home Screen**, and from then on open Vagus from that icon. The installed app keeps its data **separately from Safari**, so always use the icon.
+
+**Two iPhone settings to check once:**
+- **Settings › Apps › Shortcuts › Advanced › Allow Sharing Large Amounts of Data**: turn it on. The backfill needs it.
+- Optional: **Settings › Apps › Safari › Paste from Other Apps › Allow**. Without it, iOS asks "Allow Paste?" each time you tap Paste new data.
 
 ## How it works (one minute)
 
@@ -33,6 +37,8 @@ Apple Watch
 
 If one block's sections come out with different numbers of lines, Vagus skips that block rather than mixing up values and times. It also tells you which Health type it skipped.
 
+One exception is fine: **Sleep blocks may have no source lines at all** (nothing under `#src`). Apple's sleep samples often report no source. Vagus then records them with the source "unknown".
+
 ## Before you start: two things to know in Shortcuts
 
 - **Adding an action:** tap the search field at the bottom ("Search for apps and actions"), type the action's name, tap it. New actions go to the end.
@@ -42,20 +48,19 @@ If one block's sections come out with different numbers of lines, Vagus skips th
 
 Open **Shortcuts** › **+** (top right) › tap the name at the top and call it **Vagus**. Add the actions below in order.
 
-### Step 1: read the last sync time
+### Step 1: check that the backfill ran
 
 1. **Get File from Folder**
    - Tap *Folder* and choose **Shortcuts** (the Shortcuts folder in iCloud Drive).
    - File path: `vagus/last_sync.txt`
    - Tap the arrow (›) on the action and turn **Error If Not Found** off.
-2. **Get Dates from Input**. Its input should already be *File*. If not, tap it and choose the File from step 1.
-3. **Adjust Date**: tap *Add* and change it to **Subtract**, `3` **hours**, from *Dates*. Then tap the action's result (*Adjusted Date*) › **Rename** › `Since`.
-   The 3-hour overlap is on purpose: Vagus removes the duplicates.
-4. **If**: set it to *Dates* **does not have any value**. Inside the If:
+2. **If**: set it to *File* **does not have any value**. Inside the If:
    - **Show Alert** with the text `Run Vagus Backfill first.` (open the action's options and turn off *Show Cancel Button*)
    - **Stop This Shortcut**
 
    Shortcuts adds *Otherwise* and *End If* for you. Leave *Otherwise* empty.
+
+If you built an earlier version with **Get Dates from Input** and **Adjust Date** (*Since*) here, you can delete those two: nothing uses *Since* any more.
 
 ### Step 2: one block per Health type
 
@@ -65,7 +70,8 @@ You'll build the first block (Heart Rate) carefully, then copy it for the other 
 
 1. **Find Health Samples**
    - Tap *Type* and choose **Heart Rate**.
-   - Tap **Add Filter**. Set it to **Start Date** › **is after** › tap the date and choose the variable **Since**.
+   - Tap **Add Filter**. Set it to **Start Date** › **is in the last** › `3` › **days**.
+     (Not "is between *Since* and *Current Date*": on some iPhones that returns nothing.)
    - Sort by **Start Date**, Order **Oldest First**, **Limit** off.
 2. **Set Variable**: name it `Samples`. Its input is *Health Samples* from the action above.
 3. **Text**: type these lines exactly, pressing return after each. Where it says ⟨…⟩, insert a variable instead of typing:
@@ -111,7 +117,7 @@ You'll build the first block (Heart Rate) carefully, then copy it for the other 
 | Sleeping Wrist Temperature (only if your iOS lists it) | `#type wtemp` | optional |
 | Mindful Minutes | `#type mindful` | optional |
 
-**Workouts (optional).** If your Shortcuts app has a **Find Workouts** action, make one more block with it in place of *Find Health Samples*, same filter. Use `#type workout`. Under `#v`, choose the token's **Type** property (the workout type, such as Running) instead of Value. If there is no such action, skip it: Vagus still spots exercise from steps and active energy. Logged workouts just give it a proper recovery period afterwards.
+**Workouts (optional).** If your Shortcuts app has a **Find Workouts** action, make one more block with it in place of *Find Health Samples*, same filter (Start Date is in the last 3 days). Use `#type workout`. Under `#v`, choose the token's **Type** property (the workout type, such as Running) instead of Value. If there is no such action, skip it: Vagus still spots exercise from steps and active energy. Logged workouts just give it a proper recovery period afterwards.
 
 The first run asks for Health permission for each type: allow them all.
 
@@ -127,29 +133,29 @@ The first run asks for Health permission for each type: allow them all.
 
    Rename the last result `Payload`.
 
-### Step 4: save the new sync time
+### Step 4: save the sync time
 
 1. **Current Date**
 2. **Format Date**: *Current Date*, Date Format **ISO 8601**, Include ISO 8601 Time **on**.
 3. **Save File**: *Formatted Date* to the **Shortcuts** folder, subpath `vagus/last_sync.txt`, **Ask Where to Save** off, **Overwrite If File Exists** on.
 
-### Step 5: open Vagus (with the size fallback)
+Vagus doesn't need the time itself: the file only tells Step 1 that the backfill has run.
 
-1. **Count**: **Characters** in *Payload*.
-2. **If** *Count* **is greater than** `400000`:
-   - **Save File**: *Combined Text* (from step 3.1) to **Shortcuts**, subpath `vagus/sync.txt`, Ask Where to Save off, Overwrite on.
-   - **Open URLs**: `https://YOU.github.io/vagus/#file=1`
-   - **Otherwise**
-   - **Open URLs**: type `https://YOU.github.io/vagus/#d=` and then insert the *Payload* variable right after the `=` (no space).
-   - **End If**
+### Step 5: hand it to Vagus
 
-Why 400,000: a normal daily sync is well under that, so it only triggers after a long break. Beyond it, a very long link risks being cut off on its way to Safari. Vagus would then import nothing and say so, rather than import half.
+If you built an earlier version, delete **Count** and the whole **If / Otherwise / End If** with the two Open URLs. Then add:
 
-When the fallback triggers, Vagus shows a big **Import sync file** button. Pick `sync.txt` from iCloud Drive › Shortcuts › vagus.
+1. **Copy to Clipboard**: input *Payload*.
+2. **Open App** › **Vagus**, if the installed web app appears in that action's app list.
+   If it doesn't, add **Show Notification** instead, with the text `Synced. Open Vagus and tap Paste.`
 
-### Step 6: put it on your Home Screen
+In Vagus, tap **Paste new data** at the top of Today. iOS may ask "Allow Paste?" (see the Safari setting at the top to stop that). You'll see "Synced N new records…".
 
-In the Shortcuts app, long-press **Vagus** › **Details** (or tap the name at the top › ⓘ) › **Add to Home Screen**. Choose a name ("Vagus") and an icon. From now on, this icon *is* the app. Don't use Safari's own "Add to Home Screen": that opens a separate storage area without your data.
+There's no size limit to worry about any more: the clipboard has none of the link's limits.
+
+### Step 6: run it quickly
+
+The Vagus app has a **Sync** button next to Paste: it runs this Shortcut for you. You can also add the Shortcut as a widget, or to Back Tap (Settings › Accessibility › Touch › Back Tap). Don't open Vagus from a Safari tab or bookmark: that's Safari's storage, not the installed app's.
 
 ### Test it once
 
@@ -157,6 +163,7 @@ Before the first real run, add a **Quick Look** action right after **Combine Tex
 - each date has a `T` and a time in it (if not, fix that token's Date Format, Part 1 step 2)
 - each `#` line is on a line by itself
 - under `#v` there are numbers (or sleep stages like *Core*), not the words *Health Sample*
+- the Sleep block's `#src` section may be empty: that's fine
 
 Then delete the Quick Look action.
 
@@ -164,31 +171,33 @@ Then delete the Quick Look action.
 
 The easiest way: long-press **Vagus** › **Duplicate**, rename the copy **Vagus Backfill**, then change it.
 
-1. **Step 1:** delete its actions (Get File, Get Dates, Adjust Date and the If with its contents). In their place add:
-   - **Date**: type `60 days ago`. Rename its result `Since`.
-
-   Drag it to the very top.
-2. **Step 2:** keep it unchanged. The filters already use *Since*.
+1. **Step 1:** delete its actions (Get File and the If with its contents). The backfill doesn't need them.
+2. **Step 2:** in every *Find Health Samples* (and *Find Workouts*), change the filter to **Start Date** › **is in the last** › `10` › **days**.
 3. **Step 3:** keep **Combine Text** and delete Make Archive, Base64 Encode and the three Replace Text. Add:
    - **Save File**: *Combined Text* to **Shortcuts**, subpath `vagus/backfill.txt`, Ask Where to Save off, Overwrite on.
-4. **Step 4:** keep it. It sets `last_sync`, so the next "Vagus" run continues from here.
-5. **Step 5:** delete Count and the whole If. Add **Open URLs**: `https://YOU.github.io/vagus/#file=1`.
+4. **Step 4:** keep it. It creates `last_sync.txt`, so "Vagus" knows the backfill has run.
+5. **Step 5:** delete Copy to Clipboard and Open App / Show Notification (or, from an earlier version, the Open URLs). Add **Show Notification** with the text `Backfill saved. Open Vagus → Import → backfill.txt.`
 
-Run it. Vagus opens with a big **Import sync file** button: tap it, then pick iCloud Drive › Shortcuts › vagus › `backfill.txt`. You'll see "Imported N new records…". With 60 days of data, calibration is immediate.
+Run it, open Vagus from its Home Screen icon and tap **Import** (on Today when Vagus has no data yet, otherwise in Settings). Pick iCloud Drive › Shortcuts › vagus › `backfill.txt`. You'll see "Imported N new records…". With 10 days of data, calibration is immediate.
+
+If the backfill stops with an error about the amount of data, turn on **Allow Sharing Large Amounts of Data** (see the top of this guide).
 
 ## First-time order
 
-1. Build both Shortcuts.
-2. Run **Vagus Backfill** and import `backfill.txt`.
-3. From then on, open Vagus only with the **Vagus** Home Screen icon. Each tap syncs.
+1. Add Vagus to your Home Screen from Safari (Share › Add to Home Screen).
+2. Build both Shortcuts.
+3. Run **Vagus Backfill**, open Vagus from its icon, tap **Import** and pick `backfill.txt`.
+4. From then on: run **Vagus** (or tap **Sync** in the app), then tap **Paste new data**.
 
 ## How long does it take?
 
-Without the per-sample loop, the Shortcut's time is mostly Health searching its database. A daily sync should take seconds, and the 60-day backfill longer, with heart rate as the biggest type. These are expectations, not measurements on your phone. If the backfill is still too slow, change *60 days ago* to *30 days ago*: calibration only needs about a week.
+Without the per-sample loop, the Shortcut's time is mostly Health searching its database. A daily sync should take seconds, and the 10-day backfill longer, with heart rate as the biggest type. These are expectations, not measurements on your phone.
 
 ## If you built the earlier version
 
-The earlier guide used **Repeat with Each** and one line of `{"t":…}` text per sample. Vagus still reads data from that version, but it's far slower. To switch, rebuild Part 1 step 2 as above, and in step 5 and Part 2 rename the files to `sync.txt` and `backfill.txt`. Old `.ndjson` files still import fine.
+The earlier guide used **Repeat with Each** and one line of `{"t":…}` text per sample. Vagus still reads data from that version, but it's far slower. To switch, rebuild Part 1 step 2 as above, and in Part 2 rename the file to `backfill.txt`. Old `.ndjson` files still import fine.
+
+The version before this one opened a `https://…/#d=…` link instead of using the clipboard. Those links still work, but they open in Safari, whose storage is separate from the installed app. Switch Step 5 to Copy to Clipboard as above.
 
 ## Troubleshooting
 
@@ -198,10 +207,13 @@ The earlier guide used **Repeat with Each** and one line of `{"t":…}` text per
 | "Data missing since … run Vagus Backfill" | Vagus's storage was cleared (Safari does this to sites you don't open for a while), or the Shortcut's sync time got ahead of Vagus. Run Vagus Backfill and import the file. Nothing is lost: Health keeps your history. |
 | "Heart Rate (#type hr, line …): the sections have different lengths" | In that block's Text, a token is wrong or missing. Typical causes: a token left as *Samples* instead of a property, two tokens on one line, or an extra empty line typed by hand inside a section. Use **Test it once** above to see the text. |
 | "… no #s section" / "no #v section" | A `#` line in that block's Text is missing or mistyped. It must be exactly `#s`, `#e`, `#v`, `#src`. |
-| "The sync data is incomplete or damaged" | The link got cut off. Tap the Vagus icon again. If it keeps happening, lower the 400000 in step 5 (e.g. 200000) so big syncs use the file instead. |
+| "The clipboard doesn't contain Vagus data" | The clipboard holds something else (you copied something after running the Shortcut, or it didn't finish). Run the Vagus Shortcut again, then tap Paste new data. |
+| "The sync data is incomplete or damaged" | The copied text got cut off. Run the Vagus Shortcut again. |
+| Paste opens a text box instead | iOS didn't let Vagus read the clipboard. Tap the box, choose Paste, then Import. Allowing *Paste from Other Apps* (top of this guide) avoids this. |
+| Vagus shows no data although you imported it | You probably imported in a Safari tab. Open Vagus from its Home Screen icon and import there. |
 | "Already up to date." | Nothing new since the last sync. That's fine. |
 | No HRV for most of the day | Normal. Apple records HRV only a few times a day. The score then relies on heart rate and shows lower confidence. |
 
 ## What leaves your phone?
 
-Nothing. The data travels in the part of the link after `#`, which browsers never send to a server, and Vagus removes it from the address bar immediately. The GitHub Pages site only serves the app's code.
+Nothing. The data goes from the Shortcut to Vagus through the iPhone's clipboard (or a file you pick), and Vagus stores it on the phone. The GitHub Pages site only serves the app's code.
