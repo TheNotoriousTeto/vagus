@@ -77,11 +77,18 @@ export async function importUrlPayload(
 ): Promise<ImportSummary> {
   const text = decodePayload(payload);
   const parsed = parseNdjson(text, opts);
-  const badJson = parsed.invalid.filter((i) => i.reason === 'not valid JSON').length;
-  if (parsed.truncatedLast || badJson > 0) {
+  const bad = parsed.invalid.filter((i) => i.reason === 'not valid JSON');
+  if (parsed.truncatedLast) {
     throw new PayloadError(
       'The sync data is incomplete or damaged, so nothing was imported. Run the Vagus Shortcut again.',
-      `${badJson} bad lines, truncated last line: ${parsed.truncatedLast}`,
+      `truncated last line; ${bad.length} other bad lines`,
+    );
+  }
+  if (bad.length > 0) {
+    // The archive checksum passed, so transport is fine: the Shortcut's text template produced bad lines.
+    throw new PayloadError(
+      `Nothing was imported: ${bad.length} line${bad.length === 1 ? '' : 's'} (first: line ${bad[0].line}) aren’t valid JSON. ` +
+        'Check the text template in the Vagus Shortcut (Shortcut setup guide, step 4). A " in a device name breaks it.',
     );
   }
   return importParsed(db, parsed, 'url', opts.now ?? Date.now());

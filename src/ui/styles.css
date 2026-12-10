@@ -365,3 +365,5 @@ input[type='text'], input[type='number'], input[type='datetime-local'], select {
 .md td, .md th { border-bottom: 0.5px solid var(--sep); padding: 6px 8px; text-align: left; }
 
 .empty { text-align: center; padding: 28px 8px; color: var(--text-2); }
+.md blockquote { margin: 12px 0; padding: 10px 12px; border-left: 3px solid var(--tint); background: var(--card-2); border-radius: 8px; }
+.md td code, .md li code { word-break: normal; overflow-wrap: anywhere; }
