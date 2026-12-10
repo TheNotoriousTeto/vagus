@@ -12,8 +12,10 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
-    "types": ["node"],
-    "noEmit": true
+    "types": ["node", "vite/client"],
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact"
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

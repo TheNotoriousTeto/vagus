@@ -1,5 +1,5 @@
 import type { ImportSummary, Sample } from '../model/types';
-import { clearCache, logImport, putSamples, type VagusDB } from './db';
+import { getMeta, logImport, putSamples, setMeta, type VagusDB } from './db';
 import { dedupeBatch } from './dedupe';
 import { parseNdjson, type ParseOptions, type ParseResult } from './parse';
 import { decodePayload, parseHash, PayloadError } from './payload';
@@ -15,14 +15,18 @@ function span(samples: Sample[]): { firstStart: number | null; lastStart: number
   return { firstStart: lo, lastStart: hi };
 }
 
+/** Earliest sample start whose derived results are stale (see the analysis worker). */
+export const DIRTY_FROM_KEY = 'dirtyFrom';
+
 async function importParsed(
   db: VagusDB,
   parsed: ParseResult,
   source: ImportSummary['source'],
   now: number,
+  onProgress?: (done: number, total: number) => void,
 ): Promise<ImportSummary> {
   const { unique, duplicates: inBatch } = dedupeBatch(parsed.samples);
-  const { added, duplicates } = await putSamples(db, unique);
+  const { added, duplicates } = await putSamples(db, unique, onProgress);
   const summary: ImportSummary = {
     source,
     added,
@@ -33,7 +37,10 @@ async function importParsed(
     at: now,
   };
   await logImport(db, summary);
-  if (added > 0) await clearCache(db);
+  if (added > 0 && summary.firstStart !== null) {
+    const prev = await getMeta<number>(db, DIRTY_FROM_KEY);
+    await setMeta(db, DIRTY_FROM_KEY, prev === undefined ? summary.firstStart : Math.min(prev, summary.firstStart));
+  }
   return summary;
 }
 
@@ -44,13 +51,17 @@ async function importParsed(
 export async function importNdjsonText(
   db: VagusDB,
   text: string,
-  opts: ParseOptions & { source?: ImportSummary['source']; now?: number } = {},
+  opts: ParseOptions & {
+    source?: ImportSummary['source'];
+    now?: number;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<ImportSummary> {
   const parsed = parseNdjson(text, opts);
-  if (parsed.lines > 0 && parsed.samples.length === 0 && parsed.unknownType === 0) {
+  if (parsed.samples.length === 0 && parsed.unknownType === 0) {
     throw new PayloadError('This file has no readable Health records. Is it a Vagus sync or backfill file?');
   }
-  return importParsed(db, parsed, opts.source ?? 'file', opts.now ?? Date.now());
+  return importParsed(db, parsed, opts.source ?? 'file', opts.now ?? Date.now(), opts.onProgress);
 }
 
 /**

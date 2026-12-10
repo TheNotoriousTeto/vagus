@@ -44,6 +44,7 @@ export function openVagusDB(name = DB_NAME): Promise<VagusDB> {
 export async function putSamples(
   db: VagusDB,
   samples: Sample[],
+  onProgress?: (done: number, total: number) => void,
 ): Promise<{ added: number; duplicates: number }> {
   if (samples.length === 0) return { added: 0, duplicates: 0 };
   let min = Infinity;
@@ -63,7 +64,12 @@ export async function putSamples(
       continue;
     }
     existing.add(s.id);
-    writes.push(tx.store.put(s));
+    const p = tx.store.put(s);
+    if (onProgress && added % 2000 === 0) {
+      const n = added;
+      p.then(() => onProgress(n, samples.length));
+    }
+    writes.push(p);
     added++;
   }
   await Promise.all([...writes, tx.done]);
