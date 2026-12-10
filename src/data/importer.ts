@@ -1,0 +1,115 @@
+import type { ImportSummary, Sample } from '../model/types';
+import { clearCache, logImport, putSamples, type VagusDB } from './db';
+import { dedupeBatch } from './dedupe';
+import { parseNdjson, type ParseOptions, type ParseResult } from './parse';
+import { decodePayload, parseHash, PayloadError } from './payload';
+
+function span(samples: Sample[]): { firstStart: number | null; lastStart: number | null } {
+  if (samples.length === 0) return { firstStart: null, lastStart: null };
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of samples) {
+    if (s.s < lo) lo = s.s;
+    if (s.s > hi) hi = s.s;
+  }
+  return { firstStart: lo, lastStart: hi };
+}
+
+async function importParsed(
+  db: VagusDB,
+  parsed: ParseResult,
+  source: ImportSummary['source'],
+  now: number,
+): Promise<ImportSummary> {
+  const { unique, duplicates: inBatch } = dedupeBatch(parsed.samples);
+  const { added, duplicates } = await putSamples(db, unique);
+  const summary: ImportSummary = {
+    source,
+    added,
+    duplicates: duplicates + inBatch,
+    invalid: parsed.invalid.length + (parsed.truncatedLast ? 1 : 0),
+    unknownType: parsed.unknownType,
+    ...span(unique),
+    at: now,
+  };
+  await logImport(db, summary);
+  if (added > 0) await clearCache(db);
+  return summary;
+}
+
+/**
+ * Import an NDJSON file (backfill, or the large-sync fallback). Tolerant: a
+ * partially written last line is skipped and counted as invalid.
+ */
+export async function importNdjsonText(
+  db: VagusDB,
+  text: string,
+  opts: ParseOptions & { source?: ImportSummary['source']; now?: number } = {},
+): Promise<ImportSummary> {
+  const parsed = parseNdjson(text, opts);
+  if (parsed.lines > 0 && parsed.samples.length === 0 && parsed.unknownType === 0) {
+    throw new PayloadError('This file has no readable Health records. Is it a Vagus sync or backfill file?');
+  }
+  return importParsed(db, parsed, opts.source ?? 'file', opts.now ?? Date.now());
+}
+
+/**
+ * Import a `#d=` payload. Strict: the whole payload is decoded and parsed
+ * before anything is written, and any sign of corruption (bad base64, bad
+ * archive/CRC, a non-JSON line) rejects the entire payload. Nothing partial is
+ * ever written.
+ */
+export async function importUrlPayload(
+  db: VagusDB,
+  payload: string,
+  opts: ParseOptions & { now?: number } = {},
+): Promise<ImportSummary> {
+  const text = decodePayload(payload);
+  const parsed = parseNdjson(text, opts);
+  const badJson = parsed.invalid.filter((i) => i.reason === 'not valid JSON').length;
+  if (parsed.truncatedLast || badJson > 0) {
+    throw new PayloadError(
+      'The sync data is incomplete or damaged, so nothing was imported. Run the Vagus Shortcut again.',
+      `${badJson} bad lines, truncated last line: ${parsed.truncatedLast}`,
+    );
+  }
+  return importParsed(db, parsed, 'url', opts.now ?? Date.now());
+}
+
+export type HashOutcome =
+  | { kind: 'none' }
+  | { kind: 'file' }
+  | { kind: 'imported'; summary: ImportSummary }
+  | { kind: 'error'; message: string };
+
+/**
+ * Handle `location.hash` on load. The caller must strip the hash afterwards
+ * (history.replaceState) in every case, success or error. `stripHash` is
+ * passed in so this stays testable outside a browser.
+ */
+export async function handleIncomingHash(
+  db: VagusDB,
+  hash: string,
+  stripHash: () => void,
+  opts: ParseOptions & { now?: number } = {},
+): Promise<HashOutcome> {
+  const action = parseHash(hash);
+  if (action.kind === 'none') return { kind: 'none' };
+  stripHash();
+  if (action.kind === 'file') return { kind: 'file' };
+  try {
+    return { kind: 'imported', summary: await importUrlPayload(db, action.payload, opts) };
+  } catch (err) {
+    const message =
+      err instanceof PayloadError ? err.message : 'Sync failed unexpectedly, so nothing was imported.';
+    return { kind: 'error', message };
+  }
+}
+
+/** Toast text for a finished import. */
+export function summaryText(s: ImportSummary): string {
+  const n = (x: number) => x.toLocaleString('en-US');
+  if (s.added === 0) return s.duplicates > 0 ? 'Already up to date.' : 'No new records.';
+  const dup = s.duplicates > 0 ? `, ${n(s.duplicates)} duplicates skipped` : '';
+  return `Synced ${n(s.added)} new record${s.added === 1 ? '' : 's'}${dup}.`;
+}

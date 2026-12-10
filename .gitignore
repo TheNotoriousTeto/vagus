@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+
+# Personal health data must never be committed.
+*.ndjson
+*.json
+# ...except project config and clearly synthetic fixtures.
+!package.json
+!package-lock.json
+!tsconfig.json
+!tests/fixtures/synthetic-*.json
+!tests/fixtures/synthetic-*.ndjson
